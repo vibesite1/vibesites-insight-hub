@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
+    <title>VibeSites AI 지하철 시뮬레이션</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; -webkit-tap-highlight-color: transparent; }
+        html, body { width: 100%; height: 100%; touch-action: pan-x pan-y; }
+
+        /* Scene Setup */
+        #scene-container {
+            position: absolute;
+            width: 100%; height: 100%;
+            perspective: 800px; /* Stronger perspective for a more immersive 3D feel */
+            overflow: hidden;
+        }
+
+        #player-camera {
+            position: absolute;
+            width: 100%; height: 100%;
+            transform-style: preserve-3d;
+            transition: transform 0.05s linear; /* Slightly smoother camera movement */
+        }
+
+        /* Generic 3D Object Styling */
+        .object3d {
+            position: absolute;
+            transform-style: preserve-3d;
+            backface-visibility: hidden; /* Optimization */
+        }
+
+        .face {
+            position: absolute;
+            background-color: rgba(100, 100, 100, 0.8);
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            box-sizing: border-box;
+            backface-visibility: hidden;
+            transform-origin: 0 0 0;
+            image-rendering: pixelated; /* Crisp rendering */
+        }
+
+        /* Specific Object Styles */
+        .floor { background-color: #333; width: 100%; height: 100%; transform: rotateX(90deg) translateZ(0); }
+        .wall { background-color: #666; width: 100%; height: 100%; transform: translateZ(-0.5px); } /* Use translateZ for depth */
+        .ceiling { background-color: #222; width: 100%; height: 100%; transform: rotateX(-90deg) translateZ(0); }
+        .pillar {
+            background-color: #777;
+            width: 20px; height: 300px;
+            transform: translate3d(-10px, -150px, 0); /* Centered base */
+            border-radius: 5px;
+        }
+        .pillar .face { background-color: #777; }
+        .pillar .face:nth-child(1) { width: 20px; height: 300px; transform: rotateY(0deg) translateZ(10px); }
+        .pillar .face:nth-child(2) { width: 20px; height: 300px; transform: rotateY(90deg) translateZ(10px); }
+        .pillar .face:nth-child(3) { width: 20px; height: 300px; transform: rotateY(180deg) translateZ(10px); }
+        .pillar .face:nth-child(4) { width: 20px; height: 300px; transform: rotateY(270deg) translateZ(10px); }
+        .pillar .face:nth-child(5) { width: 20px; height: 20px; transform: rotateX(90deg) translateZ(150px); background-color: #555;} /* Top */
+        .pillar .face:nth-child(6) { width: 20px; height: 20px; transform: rotateX(-90deg) translateZ(150px); background-color: #555;} /* Bottom */
+
+
+        .screen-door-segment {
+            width: 80px; height: 200px;
+            background-color: rgba(150, 150, 255, 0.2); /* Semi-transparent */
+            border: 2px solid #555;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        .screen-door-segment::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(to right, rgba(255,255,255,0.1), rgba(255,255,255,0.05) 50%, rgba(0,0,0,0.05) 50%, rgba(0,0,0,0.1));
+            pointer-events: none;
+        }
+
+        .train-car {
+            position: absolute;
+            background-color: #4CAF50; /* Train color */
+            width: 200px; height: 220px; /* Train dimensions */
+            transform-style: preserve-3d;
+            transition: transform 0.1s linear;
+        }
+        .train-car .face { background-color: inherit; border: none; }
+        .train-car .face.front, .train-car .face.back { background-color: #388E3C; } /* Darker ends */
+        .train-car .face.top, .train-car .face.bottom { background-color: #2E7D32; } /* Darker top/bottom */
+        .train-car .face.side-left, .train-car .face.side-right {
+             background-color: #4CAF50;
+             box-shadow: inset 0 0 5px rgba(0,0,0,0.5); /* Subtle inner shadow */
+        }
+        .train-car .window {
+            position: absolute;
+            background-color: rgba(0, 0, 0, 0.7);
+            border: 1px solid #333;
+            box-sizing: border-box;
+            width: 40px; height: 50px;
+            top: 30px; /* From top of car */
+            border-radius: 3px;
+        }
+        .train-car .door {
+            position: absolute;
+            background-color: #607D8B; /* Door color */
+            border: 1px solid #333;
+            box-sizing: border-box;
+            width: 40px; height: 100px;
+            top: 60px; /* From top of car */
+            transform-origin: left center;
+        }
+
+
+        .sign-board {
+            background-color: #1a1a1a;
+            color: #00FF00; /* Green LED style */
+            font-size: 18px;
+            padding: 5px 10px;
+            border-radius: 3px;
+            text-align: center;
+            overflow: hidden;
+            white-space: nowrap;
+            letter-spacing: 1px;
+            box-shadow: 0 0 8px rgba(0,255,0,0.5);
+            font-family: 'Digital-7', monospace; /* Use a monospaced font for digital effect */
+        }
+        @font-face {
+            font-family: 'Digital-7';
+            src: url('https://raw.githubusercontent.com/vibe-sites/assets/main/digital-7.ttf') format('truetype');
+            font-weight: normal;
+            font-style: normal;
+        }
+
+        .bench {
+            background-color: #555;
+            height: 40px;
+            position: absolute;
+            transform-style: preserve-3d;
+        }
+        .bench .face { background-color: #555; border: none; }
+        .bench .leg {
+            background-color: #333;
+            width: 5px; height: 30px;
+            position: absolute;
+            transform-style: preserve-3d;
+        }
+        .bench .leg .face { background-color: #333; border: none; }
+
+
+        .route-map {
+            width: 150px; height: 100px;
+            background-color: #fff;
+            border: 2px solid #333;
+            border-radius: 5px;
+            text-align: center;
+            padding: 5px;
+            box-sizing: border-box;
+            font-size: 10px;
+            line-height: 1.2;
+            overflow: hidden;
+        }
+        .route-map p { margin: 0; padding: 0; font-weight: bold; }
+        .route-map div { display: flex; align-items: center; justify-content: center; margin-top: 2px; }
+        .route-map .line-color {
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            margin-right: 3px;
+        }
+        .route-map .line1 { background-color: #00A8FF; } /* Line 1 blue */
+        .route-map .line2 { background-color: #3CB371; } /* Line 2 green */
+        .route-map .line-current { border: 2px solid #FFD700; box-shadow: 0 0 5px #FFD700; } /* Current station indicator */
+
+        .stairs-step {
+            width: 100px; height: 20px;
+            background-color: #444;
+            border-bottom: 2px solid #222;
+            box-sizing: border-box;
+        }
+
+        .tunnel-segment {
+            position: absolute;
+            width: 100%; height: 100%;
+            transform-style: preserve-3d;
+            backface-visibility: hidden;
+        }
+        .tunnel-segment .face {
+            background-color: #222;
+            border: 1px solid #111;
+        }
+        .tunnel-segment .face.floor { background-color: #1a1a1a; }
+        .tunnel-segment .face.wall-side { background-color: #2a2a2a; }
+        .tunnel-segment .face.ceiling { background-color: #1a1a1a; }
+
+
+        /* NPC Styling */
+        .npc {
+            position: absolute;
+            width: 20px; height: 60px;
+            background-color: #888;
+            border-radius: 5px;
+            transform-style: preserve-3d;
+            transform-origin: center bottom;
+            animation: npc-idle 3s infinite alternate ease-in-out;
+            box-shadow: 0 0 5px rgba(0,0,0,0.5); /* Simple shadow */
+        }
+        .npc::before {
+            content: '';
+            position: absolute;
+            width: 10px; height: 10px;
+            background-color: #555;
+            border-radius: 50%;
+            top: -12px;
+            left: 5px;
+        }
+        .npc.walking {
+             animation: npc-walk 1s infinite alternate ease-in-out;
+        }
+        @keyframes npc-idle {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(-2px); }
+        }
+        @keyframes npc-walk {
+            0% { transform: translateZ(0) rotateY(0deg); }
+            50% { transform: translateZ(-2px) rotateY(5deg); }
+            100% { transform: translateZ(0) rotateY(0deg); }
+        }
+
+
+        /* UI Elements */
+        #ui-container {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            color: #eee;
+            text-shadow: 1px 1px 2px #000;
+            font-size: 14px;
+            z-index: 1000;
+            box-sizing: border-box;
+            padding: 10px;
+        }
+
+        #current-station, #fps-display, #time-display {
+            position: absolute;
+            background-color: rgba(0, 0, 0, 0.6);
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-family: monospace;
+        }
+        #current-station { top: 10px; left: 10px; }
+        #fps-display { top: 10px; right: 10px; }
+        #time-display { bottom: 10px; right: 10px; }
+
+        #minimap {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            width: 120px;
+            height: 120px;
+            background-color: rgba(0, 0, 0, 0.7);
+            border: 2px solid #555;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 0 10px rgba(0,255,255,0.3);
+        }
+        #minimap-player {
+            position: absolute;
+            width: 8px; height: 8px;
+            background-color: #00FF00;
+            border-radius: 50%;
+            left: calc(50% - 4px);
+            top: calc(50% - 4px);
+            transform: rotate(var(--player-minimap-rotation, 0deg));
+        }
+        #minimap-player::after {
+            content: '';
+            position: absolute;
+            width: 0; height: 0;
+            border-left: 4px solid transparent;
+            border-right: 4px solid transparent;
+            border-bottom: 8px solid #00FF00;
+            top: -8px;
+            left: 0;
+        }
+        .minimap-object {
+            position: absolute;
+            background-color: rgba(255, 255, 0, 0.5);
+            width: 4px; height: 4px;
+            border-radius: 2px;
+        }
+        .minimap-train {
+            position: absolute;
+            background-color: rgba(0, 0, 255, 0.7);
+            border: 1px solid blue;
+        }
+        .minimap-wall {
+            position: absolute;
+            background-color: rgba(255, 0, 0, 0.5);
+        }
+        .minimap-door {
+            position: absolute;
+            background-color: rgba(0, 255, 255, 0.5);
+            border: 1px dashed cyan;
+        }
+
+        /* Virtual Controls */
+        #controls-container {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 150px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            padding: 10px;
+            box-sizing: border-box;
+            pointer-events: auto; /* Enable interaction */
+        }
+
+        .control-pad {
+            display: grid;
+            grid-template-columns: repeat(3, 50px);
+            grid-template-rows: repeat(3, 50px);
+            gap: 5px;
+            background-color: rgba(0, 0, 0, 0.4);
+            border-radius: 10px;
+            padding: 5px;
+        }
+
+        .control-button {
+            width: 50px;
+            height: 50px;
+            background-color: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 20px;
+            color: #eee;
+            user-select: none;
+            touch-action: manipulation;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+            transition: background-color 0.1s ease;
+        }
+        .control-button:active, .control-button.active {
+            background-color: rgba(255, 255, 255, 0.3);
+            border-color: rgba(255, 255, 255, 0.4);
+            box-shadow: 0 0 10px rgba(255,255,255,0.5);
+        }
+
+        .move-pad .control-button { border-radius: 5px; }
+        .move-pad .control-button.up { grid-area: 1 / 2 / 2 / 3; }
+        .move-pad .control-button.left { grid-area: 2 / 1 / 3 / 2; }
+        .move-pad .control-button.right { grid-area: 2 / 3 / 3 / 4; }
+        .move-pad .control-button.down { grid-area: 3 / 2 / 4 / 3; }
+
+        .rotate-pad .control-button.left { grid-area: 2 / 1 / 3 / 2; }
+        .rotate-pad .control-button.right { grid-area: 2 / 3 / 3 / 4; }
+
+        #jump-button {
+            width: 70px; height: 70px;
+            border-radius: 50%;
+            margin-right: 20px;
+            margin-bottom: 20px;
+            font-size: 24px;
+        }
+
+        /* Mobile Landscape Specific Adjustments */
+        @media screen and (orientation: landscape) {
+            #controls-container {
+                height: 120px; /* Make controls slightly smaller in landscape */
+                padding: 5px;
+            }
+            .control-pad {
+                grid-template-columns: repeat(3, 40px);
+                grid-template-rows: repeat(3, 40px);
+                gap: 3px;
+                padding: 3px;
+            }
+            .control-button {
+                width: 40px; height: 40px;
+                font-size: 16px;
+            }
+            #jump-button {
+                width: 60px; height: 60px;
+                font-size: 20px;
+                margin-right: 10px;
+                margin-bottom: 10px;
+            }
+        }
+        @media screen and (max-width: 768px) and (orientation: portrait) {
+            #controls-container {
+                flex-direction: column;
+                justify-content: flex-end;
+                align-items: center;
+            }
+            .move-pad, .rotate-pad {
+                margin-bottom: 10px;
+            }
+            #jump-button {
+                margin: 10px auto;
+            }
+        }
+
+    </style>
+</head>
+<body>
+    <div id="scene-container">
+        <div id="player-camera">
+            <!-- Game world objects will be dynamically added here -->
+            <!-- Placeholder for a platform -->
+            <div class="object3d" id="platform">
+                <div class="face floor" style="width: 2000px; height: 400px; transform: translate3d(-1000px, 0, 200px) rotateX(90deg) translateZ(-1px);"></div>
+                <div class="face" style="background-color: #555; width: 2000px; height: 10px; transform: translate3d(-1000px, 0, 400px);"></div> <!-- Platform Edge -->
+            </div>
+
+            <!-- Screen Doors (Simplified) -->
+            <div id="screen-doors-container" class="object3d" style="width: 1200px; height: 200px; transform: translate3d(-600px, -100px, 400px);">
+                <!-- Segments will be added by JS -->
+            </div>
+
+            <!-- Train (Will be animated) -->
+            <div id="train-object" class="object3d" style="transform: translate3d(-2000px, -100px, 450px) rotateY(90deg);">
+                <!-- Train cars will be added by JS -->
+            </div>
+
+            <!-- Pillars -->
+            <div class="object3d pillar" style="transform: translate3d(-300px, 0, 250px);"></div>
+            <div class="object3d pillar" style="transform: translate3d(300px, 0, 250px);"></div>
+
+            <!-- Benches -->
+            <div class="object3d bench" style="width: 150px; transform: translate3d(-100px, -20px, 150px);">
+                <div class="face" style="width: 150px; height: 40px; transform: rotateX(90deg) translateZ(20px);"></div>
+                <div class="face" style="width: 150px; height: 40px; transform: rotateX(-90deg) translateZ(20px);"></div>
+                <div class="face" style="width: 150px; height: 20px; transform: translate3d(0, -20px, 0);"></div>
+                <div class="face" style="width: 150px; height: 20px; transform: translate3d(0, -20px, 40px) rotateX(90deg);"></div>
+                <div class="face" style="width: 20px; height: 40px; transform: translate3d(-10px, -20px, 0) rotateY(90deg);"></div>
+                <div class="face" style="width: 20px; height: 40px; transform: translate3d(140px, -20px, 0) rotateY(-90deg);"></div>
+
+                <div class="object3d leg" style="transform: translate3d(10px, -20px, 0);">
+                    <div class="face" style="width: 5px; height: 30px; transform: translateZ(2.5px);"></div>
+                    <div class="face" style="width: 5px; height: 30px; transform: rotateY(90deg) translateZ(2.5px);"></div>
+                    <div class="face" style="width: 5px; height: 30px; transform: rotateY(180deg) translateZ(2.5px);"></div>
+                    <div class="face" style="width: 5px; height: 30px; transform: rotateY(270deg) translateZ(2.5px);"></div>
+                </div>
+                <div class="object3d leg" style="transform: translate3d(135px, -20px, 0);">
+                    <div class="face" style="width: 5px; height: 30px; transform: translateZ(2.5px);"></div>
+                    <div class="face" style="width: 5px; height: 30px; transform: rotateY(90deg) translateZ(2.5px);"></div>
+                    <div class="face" style="width: 5px; height: 30px; transform: rotateY(180deg) translateZ(2.5px);"></div>
+                    <div class="face" style="width: 5px; height: 30px; transform: rotateY(270deg) translateZ(2.5px);"></div>
+                </div>
+            </div>
+
+            <!-- Sign Board -->
+            <div class="object3d sign-board" style="width: 250px; height: 60px; transform: translate3d(0px, -200px, 399px);">
+                다음 역: <span id="sign-next-station">종각</span><br>
+                <span id="sign-train-status">열차가 곧 도착합니다.</span>
+            </div>
+
+            <!-- Route Map -->
+            <div class="object3d route-map" style="transform: translate3d(-400px, -150px, 399px);">
+                <p>서울 지하철 노선도</p>
+                <div><span class="line-color line1"></span>1호선: 서울역</div>
+                <div><span class="line-color line2"></span>2호선: 시청</div>
+                <div class="line-current"><span class="line-color line1"></span>1호선: 종각 (현위치)</div>
+            </div>
+
+            <!-- Stairs (Simplified) -->
+            <div class="object3d" style="transform: translate3d(-950px, 0, 300px) rotateY(-90deg);">
+                <div class="stairs-step" style="transform: translate3d(0, -20px, 0);"></div>
+                <div class="stairs-step" style="transform: translate3d(0, -40px, -20px);"></div>
+                <div class="stairs-step" style="transform: translate3d(0, -60px, -40px);"></div>
+                <div class="stairs-step" style="transform: translate3d(0, -80px, -60px);"></div>
+                <div class="stairs-step" style="transform: translate3d(0, -100px, -80px);"></div>
+            </div>
+
+            <!-- Tunnel entrance placeholder (will be used by train logic) -->
+            <div id="tunnel-entrance" class="object3d" style="transform: translate3d(-1000px, 0, 450px);">
+                <div class="tunnel-segment" style="transform: translateZ(0px);">
+                    <div class="face wall-side" style="width: 100px; height: 200px; transform: translate3d(-50px, -100px, 50px) rotateY(90deg);"></div>
+                    <div class="face wall-side" style="width: 100px; height: 200px; transform: translate3d(-50px, -100px, -50px) rotateY(90deg);"></div>
+                    <div class="face ceiling" style="width: 100px; height: 100px; transform: translate3d(-50px, -100px, 0) rotateX(90deg);"></div>
+                    <div class="face floor" style="width: 100px; height: 100px; transform: translate3d(-50px, 100px, 0) rotateX(-90deg);"></div>
+                </div>
+            </div>
+
+            <!-- NPCs -->
+            <div id="npc-container">
+                <div class="npc" style="transform: translate3d(-150px, 0, 100px);"></div>
+                <div class="npc" style="transform: translate3d(100px, 0, 120px) rotateY(90deg);"></div>
+            </div>
+
+        </div>
+    </div>
+
+    <div id="ui-container">
+        <div id="current-station">현재 역: 종각</div>
+        <div id="fps-display">FPS: --</div>
+        <div id="time-display">시간: --:--:--</div>
+        <div id="minimap">
+            <div id="minimap-player"></div>
+            <!-- Minimap objects will be dynamically added here -->
+            <div class="minimap-wall" style="left: 0; top: 50%; width: 50%; height: 2px; transform: translateY(-1px);"></div>
+            <div class="minimap-wall" style="right: 0; top: 50%; width: 50%; height: 2px; transform: translateY(-1px);"></div>
+        </div>
+    </div>
+
+    <div id="controls-container">
+        <div class="control-pad move-pad">
+            <div class="control-button up" data-key="w">⬆</div>
+            <div class="control-button left" data-key="a">⬅</div>
+            <div class="control-button right" data-key="d">➡</div>
+            <div class="control-button down" data-key="s">⬇</div>
+        </div>
+        <button id="jump-button" class="control-button" data-key="space">Jump</button>
+        <div class="control-pad rotate-pad">
+            <div class="control-button left" data-key="q">↶</div>
+            <div class="control-button right" data-key="e">↷</div>
+        </div>
+    </div>
+
+    <script>
+        const SCENE = document.getElementById('scene-container');
+        const PLAYER_CAMERA = document.getElementById('player-camera');
+        const FPS_DISPLAY = document.getElementById('fps-display');
+        const TIME_DISPLAY = document.getElementById('time-display');
+        const CURRENT_STATION_DISPLAY = document.getElementById('current-station');
+        const SIGN_NEXT_STATION = document.getElementById('sign-next-station');
+        const SIGN_TRAIN_STATUS = document.getElementById('sign-train-status');
+        const MINIMAP = document.getElementById('minimap');
+        const MINIMAP_PLAYER = document.getElementById('minimap-player');
+        const SCREEN_DOORS_CONTAINER = document.getElementById('screen-doors-container');
+        const TRAIN_OBJECT = document.getElementById('train-object');
+        const NPC_CONTAINER = document.getElementById('npc-container');
+
+        // Game State
+        const player = {
+            x: 0,
+            y: 0, // Y-axis is vertical (height)
+            z: 0,
+            rotationY: 0, // Yaw (left/right)
+            rotationX: 0, // Pitch (up/down) - Limited for 1st person
+            speed: 0.1, // Movement speed
+            rotationSpeed: 0.05, // Rotation speed in radians
+            height: 160, // Player eye level
+            isJumping: false,
+            velocityY: 0,
+            jumpStrength: 0.8,
+            gravity: 0.05,
+            minRotationX: -Math.PI / 4, // Limit looking up
+            maxRotationX: Math.PI / 4,  // Limit looking down
+        };
+
+        const keyState = {
+            w: false, s: false, a: false, d: false,
+            q: false, e: false, ' ': false,
+            arrowup: false, arrowdown: false, arrowleft: false, arrowright: false
+        };
+
+        let lastTime = 0;
+        let fps = 0;
+        let frameCount = 0;
+        let lastFpsUpdateTime = 0;
+
+        // --- Map & Objects ---
+        const STATION_WIDTH = 2000; // Total width of the station platform
+        const STATION_DEPTH = 400; // Depth of the platform (from tracks to wall)
+        const SCREEN_DOOR_COUNT = 15; // Number of screen door segments
+        const SCREEN_DOOR_WIDTH = 80; // Width of a single screen door segment
+        const SCREEN_DOOR_OPEN_OFFSET = 70; // How much each segment slides open
+
+        // Initial setup for screen doors
+        function createScreenDoors() {
+            SCREEN_DOORS_CONTAINER.innerHTML = ''; // Clear existing
+            for (let i = 0; i < SCREEN_DOOR_COUNT; i++) {
+                const door = document.createElement('div');
+                door.classList.add('screen-door-segment');
+                door.id = `screen-door-${i}`;
+                door.style.transform = `translate3d(${i * SCREEN_DOOR_WIDTH}px, 0, 0)`;
+                SCREEN_DOORS_CONTAINER.appendChild(door);
+            }
+        }
+        createScreenDoors(); // Create them on load
+
+        const TRAIN_CAR_LENGTH = 150;
+        const TRAIN_CAR_HEIGHT = 220;
+        const TRAIN_CAR_WIDTH = 180;
+        const TRAIN_CAR_COUNT = 4;
+
+        function createTrain() {
+            TRAIN_OBJECT.innerHTML = '';
+            for (let i = 0; i < TRAIN_CAR_COUNT; i++) {
+                const car = document.createElement('div');
+                car.classList.add('train-car');
+                car.id = `train-car-${i}`;
+                car.style.width = `${TRAIN_CAR_LENGTH}px`;
+                car.style.height = `${TRAIN_CAR_HEIGHT}px`;
+                car.style.transform = `translate3d(${i * TRAIN_CAR_LENGTH}px, 0, 0)`;
+
+                // Add basic cuboid faces
+                const faces = ['front', 'back', 'top', 'bottom', 'side-left', 'side-right'];
+                faces.forEach(faceName => {
+                    const face = document.createElement('div');
+                    face.classList.add('face', faceName);
+                    car.appendChild(face);
+                });
+
+                // Front/Back
+                car.querySelector('.front').style.cssText = `width: ${TRAIN_CAR_WIDTH}px; height: ${TRAIN_CAR_HEIGHT}px; transform: rotateY(90deg) translateZ(${TRAIN_CAR_LENGTH/2}px);`;
+                car.querySelector('.back').style.cssText = `width: ${TRAIN_CAR_WIDTH}px; height: ${TRAIN_CAR_HEIGHT}px; transform: rotateY(-90deg) translateZ(${TRAIN_CAR_LENGTH/2}px);`;
+
+                // Top/Bottom
+                car.querySelector('.top').style.cssText = `width: ${TRAIN_CAR_LENGTH}px; height: ${TRAIN_CAR_WIDTH}px; transform: rotateX(90deg) translateZ(-${TRAIN_CAR_HEIGHT/2}px);`;
+                car.querySelector('.bottom').style.cssText = `width: ${TRAIN_CAR_LENGTH}px; height: ${TRAIN_CAR_WIDTH}px; transform: rotateX(-90deg) translateZ(-${TRAIN_CAR_HEIGHT/2}px);`;
+
+                // Sides
+                car.querySelector('.side-left').style.cssText = `width: ${TRAIN_CAR_LENGTH}px; height: ${TRAIN_CAR_HEIGHT}px; transform: translateZ(${TRAIN_CAR_WIDTH/2}px);`;
+                car.querySelector('.side-right').style.cssText = `width: ${TRAIN_CAR_LENGTH}px; height: ${TRAIN_CAR_HEIGHT}px; transform: rotateY(180deg) translateZ(${TRAIN_CAR_WIDTH/2}px);`;
+
+                // Add windows and doors
+                for (let j = 0; j < 2; j++) { // Two windows per side
+                    const win = document.createElement('div');
+                    win.classList.add('window');
+                    win.style.transform = `translate3d(${(j * (TRAIN_CAR_LENGTH / 2 - 20) + 20)}px, ${TRAIN_CAR_HEIGHT/2 - 50}px, ${TRAIN_CAR_WIDTH/2 + 1}px)`;
+                    car.appendChild(win);
+                    const win2 = win.cloneNode(true);
+                    win2.style.transform = `translate3d(${(j * (TRAIN_CAR_LENGTH / 2 - 20) + 20)}px, ${TRAIN_CAR_HEIGHT/2 - 50}px, -${TRAIN_CAR_WIDTH/2 + 1}px) rotateY(180deg)`;
+                    car.appendChild(win2);
+                }
+
+                const door = document.createElement('div');
+                door.classList.add('door');
+                door.id = `train-door-${i}`;
+                door.style.transform = `translate3d(${TRAIN_CAR_LENGTH/2 - 20}px, ${TRAIN_CAR_HEIGHT/2 - 60}px, ${TRAIN_CAR_WIDTH/2 + 1}px)`;
+                car.appendChild(door);
+
+                const door2 = door.cloneNode(true);
+                door2.id = `train-door-back-${i}`;
+                door2.style.transform = `translate3d(${TRAIN_CAR_LENGTH/2 - 20}px, ${TRAIN_CAR_HEIGHT/2 - 60}px, -${TRAIN_CAR_WIDTH/2 + 1}px) rotateY(180deg)`;
+                car.appendChild(door2);
+
+
+                TRAIN_OBJECT.appendChild(car);
+            }
+        }
+        createTrain();
+
+        const trainState = {
+            status: 'departed', // 'departed', 'entering', 'stopped', 'doors_opening', 'doors_open', 'doors_closing', 'departing'
+            progress: 0, // 0-1 for animation stages
+            timer: 0, // For dwell time, etc.
+            currentStation: '종각',
+            nextStation: '시청',
+            lastArrivedStation: '종각', // For minimap/sign update
+        };
+
+        const TRAIN_SPEED_ENTER = 0.05; // units per ms
+        const TRAIN_SPEED_DEPART = 0.03;
+        const TRAIN_DOOR_OPEN_TIME = 1000; // ms
+        const TRAIN_DWELL_TIME = 5000; // ms
+        const TRAIN_TUNNEL_LENGTH = 3000; // distance train travels in tunnel
+
+        // NPCs
+        const npcs = [];
+        for(let i = 0; i < 3; i++) {
+            npcs.push({
+                x: Math.random() * 400 - 200,
+                z: Math.random() * 200 + 50,
+                rotationY: Math.random() * Math.PI * 2,
+                speed: 0.01 + Math.random() * 0.01,
+                walkTimer: Math.random() * 5000,
+                isWalking: true,
+                element: NPC_CONTAINER.children[i] || document.createElement('div') // Use existing or create new
+            });
+            if (!NPC_CONTAINER.children[i]) {
+                npcs[i].element.classList.add('npc');
+                NPC_CONTAINER.appendChild(npcs[i].element);
+            }
+        }
+
+        // --- Update Functions ---
+        function updatePlayer(deltaTime) {
+            // Movement
+            let moveX = 0;
+            let moveZ = 0;
+            if (keyState.w || keyState.arrowup) { moveZ += 1; }
+            if (keyState.s || keyState.arrowdown) { moveZ -= 1; }
+            if (keyState.a || keyState.arrowleft) { moveX += 1; }
+            if (keyState.d || keyState.arrowright) { moveX -= 1; }
+
+            const totalMovement = Math.sqrt(moveX * moveX + moveZ * moveZ);
+            if (totalMovement > 0) {
+                const normalizedMoveX = moveX / totalMovement;
+                const normalizedMoveZ = moveZ / totalMovement;
+
+                const cosRot = Math.cos(player.rotationY);
+                const sinRot = Math.sin(player.rotationY);
+
+                const actualMoveZ = normalizedMoveZ * cosRot - normalizedMoveX * sinRot;
+                const actualMoveX = normalizedMoveZ * sinRot + normalizedMoveX * cosRot;
+
+                player.x += actualMoveX * player.speed * deltaTime;
+                player.z += actualMoveZ * player.speed * deltaTime;
+            }
+
+            // Rotation
+            if (keyState.q) { player.rotationY += player.rotationSpeed * deltaTime; }
+            if (keyState.e) { player.rotationY -= player.rotationSpeed * deltaTime; }
+
+            // Jump
+            if (keyState[' '] && !player.isJumping) {
+                player.isJumping = true;
+                player.velocityY = player.jumpStrength;
+            }
+
+            if (player.isJumping) {
+                player.y += player.velocityY * deltaTime;
+                player.velocityY -= player.gravity * deltaTime;
+                if (player.y <= 0) {
+                    player.y = 0;
+                    player.isJumping = false;
+                    player.velocityY = 0;
+                }
+            }
+
+            // Collision (simple bounds)
+            player.x = Math.max(-1000 + 20, Math.min(1000 - 20, player.x)); // STATION_WIDTH / 2
+            player.z = Math.max(-20, Math.min(STATION_DEPTH - 20, player.z)); // From track to back wall
+
+            PLAYER_CAMERA.style.transform =
+                `translate3d(${-player.x}px, ${-player.y - player.height}px, ${-player.z}px) ` +
+                `rotateX(${player.rotationX}rad) rotateY(${-player.rotationY}rad)`;
+        }
+
+        function updateTrain(deltaTime) {
+            const trainElement = TRAIN_OBJECT;
+            const trainTotalWidth = TRAIN_CAR_COUNT * TRAIN_CAR_LENGTH; // Total train length
+
+            const stationZ = 450; // The Z coordinate where the train aligns with screen doors
+
+            // Reset train position if it has fully departed
+            if (trainState.status === 'departed' && trainState.progress === 0) {
+                trainElement.style.transform = `translate3d(-${trainTotalWidth + TRAIN_TUNNEL_LENGTH}px, -100px, ${stationZ}px) rotateY(90deg)`;
+                trainState.progress = 1; // Mark as ready for next arrival
+            }
+
+            if (trainState.status === 'departed' && trainState.progress > 0) {
+                trainState.timer -= deltaTime;
+                if (trainState.timer <= 0) {
+                    trainState.status = 'entering';
+                    trainState.progress = 0;
+                    SIGN_TRAIN_STATUS.textContent = '열차가 곧 도착합니다.';
+                }
+            }
+
+            // Train entering station
+            if (trainState.status === 'entering') {
+                trainState.progress += deltaTime * TRAIN_SPEED_ENTER;
+                if (trainState.progress >= 1) {
+                    trainState.progress = 1;
+                    trainState.status = 'doors_opening';
+                    trainState.timer = TRAIN_DOOR_OPEN_TIME;
+                    SIGN_TRAIN_STATUS.textContent = '도착했습니다. 문이 열립니다.';
+                }
+                const currentTrainX = -TRAIN_TUNNEL_LENGTH + (TRAIN_TUNNEL_LENGTH - (STATION_WIDTH / 2 - trainTotalWidth / 2)) * trainState.progress;
+                trainElement.style.transform = `translate3d(${currentTrainX - trainTotalWidth/2}px, -100px, ${stationZ}px) rotateY(90deg)`;
+
+            }
+            // Doors opening
+            else if (trainState.status === 'doors_opening') {
+                trainState.timer -= deltaTime;
+                const openProgress = 1 - (trainState.timer / TRAIN_DOOR_OPEN_TIME);
+                for (let i = 0; i < SCREEN_DOOR_COUNT; i++) {
+                    const door = document.getElementById(`screen-door-${i}`);
+                    if (door) door.style.transform = `translate3d(${i * SCREEN_DOOR_WIDTH + openProgress * (i % 2 === 0 ? -SCREEN_DOOR_OPEN_OFFSET : SCREEN_DOOR_OPEN_OFFSET)}px, 0, 0)`;
+                }
+                for (let i = 0; i < TRAIN_CAR_COUNT; i++) {
+                    const trainDoor = document.getElementById(`train-door-${i}`);
+                    const trainDoorBack = document.getElementById(`train-door-back-${i}`);
+                    if (trainDoor) trainDoor.style.transform = `translate3d(${TRAIN_CAR_LENGTH/2 - 20}px, ${TRAIN_CAR_HEIGHT/2 - 60}px, ${TRAIN_CAR_WIDTH/2 + 1}px) rotateY(${openProgress * 80}deg)`;
+                    if (trainDoorBack) trainDoorBack.style.transform = `translate3d(${TRAIN_CAR_LENGTH/2 - 20}px, ${TRAIN_CAR_HEIGHT/2 - 60}px, -${TRAIN_CAR_WIDTH/2 + 1}px) rotateY(${180 - openProgress * 80}deg)`;
+                }
+                if (trainState.timer <= 0) {
+                    trainState.status = 'doors_open';
+                    trainState.timer = TRAIN_DWELL_TIME;
+                    SIGN_TRAIN_STATUS.textContent = '문이 열렸습니다.';
+                    CURRENT_STATION_DISPLAY.textContent = `현재 역: ${trainState.currentStation}`;
+                }
+            }
+            // Doors open, waiting
+            else if (trainState.status === 'doors_open') {
+                trainState.timer -= deltaTime;
+                if (trainState.timer <= 0) {
+                    trainState.status = 'doors_closing';
+                    trainState.timer = TRAIN_DOOR_OPEN_TIME;
+                    SIGN_TRAIN_STATUS.textContent = '문이 닫힙니다.';
+                }
+            }
+            // Doors closing
+            else if (trainState.status === 'doors_closing') {
+                trainState.timer -= deltaTime;
+                const closeProgress = trainState.timer / TRAIN_DOOR_OPEN_TIME;
+                for (let i = 0; i < SCREEN_DOOR_COUNT; i++) {
+                    const door = document.getElementById(`screen-door-${i}`);
+                    if (door) door.style.transform = `translate3d(${i * SCREEN_DOOR_WIDTH + closeProgress * (i % 2 === 0 ? -SCREEN_DOOR_OPEN_OFFSET : SCREEN_DOOR_OPEN_OFFSET)}px, 0, 0)`;
+                }
+                 for (let i = 0; i < TRAIN_CAR_COUNT; i++) {
+                    const trainDoor = document.getElementById(`train-door-${i}`);
+                    const trainDoorBack = document.getElementById(`train-door-back-${i}`);
+                    if (trainDoor) trainDoor.style.transform = `translate3d(${TRAIN_CAR_LENGTH/2 - 20}px, ${TRAIN_CAR_HEIGHT/2 - 60}px, ${TRAIN_CAR_WIDTH/2 + 1}px) rotateY(${closeProgress * 80}deg)`;
+                    if (trainDoorBack) trainDoorBack.style.transform = `translate3d(${TRAIN_CAR_LENGTH/2 - 20}px, ${TRAIN_CAR_HEIGHT/2 - 60}px, -${TRAIN_CAR_WIDTH/2 + 1}px) rotateY(${180 - closeProgress * 80}deg)`;
+                }
+                if (trainState.timer <= 0) {
+                    trainState.status = 'departing';
+                    trainState.progress = 0;
+                    SIGN_TRAIN_STATUS.textContent = '열차가 출발합니다.';
+                }
+            }
+            // Train departing
+            else if (trainState.status === 'departing') {
+                trainState.progress += deltaTime * TRAIN_SPEED_DEPART;
+                if (trainState.progress >= 1) {
+                    trainState.progress = 0; // Reset progress for next cycle
+                    trainState.status = 'departed';
+                    trainState.timer = 15000; // Time until next train arrives
+                    // Cycle stations
+                    const stations = ['종각', '시청', '서울역', '왕십리', '동대문역사문화공원'];
+                    const currentIndex = stations.indexOf(trainState.currentStation);
+                    trainState.currentStation = stations[(currentIndex + 1) % stations.length];
+                    trainState.nextStation = stations[(currentIndex + 2) % stations.length];
+                    SIGN_NEXT_STATION.textContent = trainState.nextStation;
+                }
+                const departTrainX = (-(STATION_WIDTH / 2 - trainTotalWidth / 2) - trainTotalWidth/2) - (TRAIN_TUNNEL_LENGTH + trainTotalWidth/2) * trainState.progress;
+                trainElement.style.transform = `translate3d(${departTrainX}px, -100px, ${stationZ}px) rotateY(90deg)`;
+            }
+        }
+
+        function updateNPCs(deltaTime) {
+            npcs.forEach(npc => {
+                npc.walkTimer -= deltaTime;
+                if (npc.walkTimer <= 0) {
+                    npc.isWalking = !npc.isWalking;
+                    npc.walkTimer = Math.random() * 3000 + 2000; // Walk/idle for 2-5 seconds
+                    if (npc.isWalking) {
+                        npc.rotationY = Math.random() * Math.PI * 2; // Pick new random direction
+                        npc.element.classList.add('walking');
+                    } else {
+                        npc.element.classList.remove('walking');
+                    }
+                }
+
+                if (npc.isWalking) {
+                    const moveAmount = npc.speed * deltaTime;
+                    npc.x += Math.sin(npc.rotationY) * moveAmount;
+                    npc.z += Math.cos(npc.rotationY) * moveAmount;
+
+                    // Simple bounds for NPCs
+                    npc.x = Math.max(-900, Math.min(900, npc.x));
+                    npc.z = Math.max(50, Math.min(STATION_DEPTH - 50, npc.z));
+                }
+
+                npc.element.style.transform = `translate3d(${npc.x}px, 0, ${npc.z}px) rotateY(${npc.rotationY}rad)`;
+            });
+        }
+
+        function updateUI(deltaTime) {
+            // FPS
+            frameCount++;
+            if (Date.now() - lastFpsUpdateTime >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastFpsUpdateTime = Date.now();
+                FPS_DISPLAY.textContent = `FPS: ${fps}`;
+            }
+
+            // Time
+            const now = new Date();
+            TIME_DISPLAY.textContent = `시간: ${now.toTimeString().slice(0, 8)}`;
+
+            // Minimap
+            const minimapScale = 0.1; // 100px in game = 10px on minimap
+            const minimapCenter = { x: MINIMAP.clientWidth / 2, y: MINIMAP.clientHeight / 2 };
+
+            MINIMAP_PLAYER.style.left = `${minimapCenter.x}px`;
+            MINIMAP_PLAYER.style.top = `${minimapCenter.y}px`;
+            MINIMAP_PLAYER.style.setProperty('--player-minimap-rotation', `${player.rotationY}rad`);
+
+            // Clear previous minimap objects
+            document.querySelectorAll('.minimap-object, .minimap-train, .minimap-door, .minimap-wall').forEach(el => {
+                if (!el.classList.contains('minimap-player') && el.parentNode === MINIMAP) { // Keep base walls
+                    el.remove();
+                }
+            });
+
+            // Add new objects
+            // Walls (simplified, assuming a rectangular platform)
+            const mapObjects = [
+                { type: 'wall', x: 0, z: STATION_DEPTH, width: STATION_WIDTH, height: 10 }, // Back wall
+                { type: 'wall', x: 0, z: 0, width: STATION_WIDTH, height: 10 }, // Track edge (invisible wall)
+                { type: 'wall', x: -STATION_WIDTH/2, z: STATION_DEPTH/2, width: 10, height: STATION_DEPTH }, // Left wall
+                { type: 'wall', x: STATION_WIDTH/2, z: STATION_DEPTH/2, width: 10, height: STATION_DEPTH }, // Right wall
+            ];
+
+            mapObjects.forEach(obj => {
+                const mapObj = document.createElement('div');
+                mapObj.classList.add('minimap-wall');
+                mapObj.style.width = `${obj.width * minimapScale}px`;
+                mapObj.style.height = `${obj.height * minimapScale}px`;
+                mapObj.style.left = `${minimapCenter.x + (obj.x - player.x) * minimapScale - (obj.width * minimapScale / 2)}px`;
+                mapObj.style.top = `${minimapCenter.y + (obj.z - player.z) * minimapScale - (obj.height * minimapScale / 2)}px`;
+                MINIMAP.appendChild(mapObj);
+            });
+
+            // NPCs
+            npcs.forEach(npc => {
+                const mapNpc = document.createElement('div');
+                mapNpc.classList.add('minimap-object');
+                mapNpc.style.left = `${minimapCenter.x + (npc.x - player.x) * minimapScale}px`;
+                mapNpc.style.top = `${minimapCenter.y + (npc.z - player.z) * minimapScale}px`;
+                MINIMAP.appendChild(mapNpc);
+            });
+
+            // Train
+            if (trainState.status !== 'departed') {
+                const trainX = parseFloat(TRAIN_OBJECT.style.transform.split('translate3d(')[1].split('px')[0]);
+                const trainZ = 450; // Hardcoded Z for train
+                const mapTrain = document.createElement('div');
+                mapTrain.classList.add('minimap-train');
+                mapTrain.style.width = `${TRAIN_CAR_COUNT * TRAIN_CAR_LENGTH * minimapScale}px`;
+                mapTrain.style.height = `${TRAIN_CAR_WIDTH * minimapScale}px`;
+                mapTrain.style.left = `${minimapCenter.x + (trainX - player.x) * minimapScale - (TRAIN_CAR_COUNT * TRAIN_CAR_LENGTH * minimapScale / 2)}px`;
+                mapTrain.style.top = `${minimapCenter.y + (trainZ - player.z) * minimapScale - (TRAIN_CAR_WIDTH * minimapScale / 2)}px`;
+                MINIMAP.appendChild(mapTrain);
+
+                // Screen doors on minimap
+                for (let i = 0; i < SCREEN_DOOR_COUNT; i++) {
+                    const door = document.getElementById(`screen-door-${i}`);
+                    if (door) {
+                        const doorX = parseFloat(door.style.transform.split('translate3d(')[1].split('px')[0]) + (SCREEN_DOORS_CONTAINER.offsetLeft - STATION_WIDTH/2);
+                        const doorZ = 400; // Hardcoded Z for screen doors
+                        const mapDoor = document.createElement('div');
+                        mapDoor.classList.add('minimap-door');
+                        mapDoor.style.width = `${SCREEN_DOOR_WIDTH * minimapScale}px`;
+                        mapDoor.style.height = `2px`; // Thin line for door
+                        mapDoor.style.left = `${minimapCenter.x + (doorX - player.x) * minimapScale}px`;
+                        mapDoor.style.top = `${minimapCenter.y + (doorZ - player.z) * minimapScale}px`;
+                        MINIMAP.appendChild(mapDoor);
+                    }
+                }
+            }
+        }
+
+        // --- Game Loop ---
+        function gameLoop(currentTime) {
+            const deltaTime = currentTime - lastTime;
+            lastTime = currentTime;
+
+            if (deltaTime > 100) { // Prevent large jumps in delta time (e.g., after tab switch)
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+
+            updatePlayer(deltaTime);
+            updateTrain(deltaTime);
+            updateNPCs(deltaTime);
+            updateUI(deltaTime);
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- Event Listeners (Keyboard for testing, Touch for mobile) ---
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (keyState.hasOwnProperty(key)) {
+                keyState[key] = true;
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            const key = e.key.toLowerCase();
+            if (keyState.hasOwnProperty(key)) {
+                keyState[key] = false;
+            }
+        });
+
+        // Virtual Controls
+        const controlButtons = document.querySelectorAll('.control-button');
+        controlButtons.forEach(button => {
+            const key = button.dataset.key;
+            button.addEventListener('touchstart', (e) => {
+                e.preventDefault(); // Prevent scrolling/zooming
+                keyState[key] = true;
+                button.classList.add('active');
+            }, { passive: false });
+            button.addEventListener('touchend', (e) => {
+                keyState[key] = false;
+                button.classList.remove('active');
+            });
+            button.addEventListener('mousedown', (e) => { // For desktop testing
+                keyState[key] = true;
+                button.classList.add('active');
+            });
+            button.addEventListener('mouseup', (e) => { // For desktop testing
+                keyState[key] = false;
+                button.classList.remove('active');
+            });
+            button.addEventListener('mouseleave', (e) => { // For desktop testing, if mouse leaves button
+                if (keyState[key]) { // Only deactivate if it was active
+                    keyState[key] = false;
+                    button.classList.remove('active');
+                }
+            });
+        });
+
+
+        // Start the game loop
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
+
+<script>
+
+(async()=>{
+
+try{
+
+await fetch(
+"https://vibesite-oxc9.onrender.com/ping",
+{
+
+method:"POST",
+
+headers:{
+"Content-Type":"application/json"
+},
+
+body:JSON.stringify({
+
+site:
+location.pathname
+.replace("/","")
+
+})
+
+}
+
+);
+
+}catch{}
+
+})();
+
+</script>
+
